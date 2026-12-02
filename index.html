@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IA, tests &amp; QA — Master IA</title>
+<link rel="stylesheet" href="node_modules/reveal.js/dist/reveal.css">
+<link rel="stylesheet" href="node_modules/reveal.js/dist/theme/white.css">
+<link rel="stylesheet" href="custom.css">
+</head>
+<body>
+<svg class="defs" aria-hidden="true"><defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a6100"/></marker>
+<marker id="ahk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#101725"/></marker>
+</defs></svg>
+<div class="reveal"><div class="slides">
+
+<section class="cover" data-background-color="#f5c400">
+<h1>Automatiser le développement avec l’IA<br>Tests &amp; chaîne de QA</h1>
+<p>MASTER IA / LUCAS BLIN</p>
+<aside class="notes">Cours de 1 h 40 (100 min), entièrement théorique, ponctué de deux exercices courts en binôme. Il fait suite aux cours sur les systèmes agentiques et sur MCP / A2A : on passe de « comment construire des agents » à « comment des agents produisent du code fiable ». Fil rouge : l’IA rend l’écriture de tests presque gratuite, mais pas la décision sur ce qui est juste. Les cas d’usage et retours d’expérience viennent d’une startup SaaS B2B de création vidéo (anonymisée). Le déploiement en production est traité dans le cours « Déploiement &amp; industrialisation » ; ici on s’arrête au merge.</aside>
+</section>
+
+<section>
+<h3>Objectifs du cours</h3>
+<ul>
+<li><strong>Expliquer</strong> ce que l’IA change, et ne change pas, dans l’écriture des <em>unit tests</em> et l’<em>oracle problem</em>.</li>
+<li><strong>Concevoir</strong> une génération de tests fiable, et la juger au-delà du <em>code coverage</em> (<em>mutation</em>, <em>property-based</em>).</li>
+<li><strong>Décrire</strong> une chaîne d’<em>automated QA</em>, du ticket à la <em>feature</em>, avec preuve vidéo.</li>
+<li><strong>Analyser</strong> les risques du code généré et le <em>human bottleneck</em> en <em>code review</em>.</li>
+<li><strong>Structurer</strong> des <em>skills</em> versionnés et répartir les coûts IA / E2E entre poste local et CI.</li>
+</ul>
+<aside class="notes">Niveau visé : les étudiants savent écrire un unit test et ont déjà utilisé un coding agent. Le cours alterne cadre général (parties 00 à 02) et retours d’expérience d’une startup SaaS B2B de création vidéo (parties 03 à 05), repérés par le bandeau « Retour d’expérience ». Format 1 h 40 sans TP : les cas concrets issus d’une vraie codebase et les deux exercices en binôme servent de points d’ancrage.</aside>
+</section>
+
+<section>
+<h3>Plan</h3>
+<table>
+<thead><tr><th></th><th>Partie</th><th>Question traitée</th></tr></thead>
+<tbody>
+<tr><td>00</td><td>Le problème</td><td>Que prouve un test, et d’où vient l’<em>oracle</em> ?</td></tr>
+<tr><td>01</td><td>Générer des tests</td><td>Comment obtenir d’un LLM des tests qui protègent vraiment ?</td></tr>
+<tr><td>02</td><td>Juger les tests</td><td>Comment mesurer leur valeur au-delà du <em>coverage</em> ?</td></tr>
+<tr><td>03</td><td>Du ticket à la feature</td><td>À quoi ressemble une chaîne de QA automatisée avec preuve vidéo ?</td></tr>
+<tr><td>04</td><td>Risques et goulot humain</td><td>Que risque-t-on sur les PR générées, et comment tenir la <em>code review</em> ?</td></tr>
+<tr><td>05</td><td>Règles et coûts</td><td>Où écrire les règles pour les agents, et où payer l’IA et les E2E ?</td></tr>
+<tr><td>06</td><td>Propositions</td><td>Comment une équipe monte en maturité et mesure ce qui compte ?</td></tr>
+</tbody>
+</table>
+<aside class="notes">Répartition sur 1 h 40 (100 min exactes) : intro 5 min, partie 00 8 min, partie 01 15 min, partie 02 12 min, partie 03 22 min (dont 5 min d’exercice), partie 04 12 min, partie 05 13 min, partie 06 10 min (dont 5 min d’exercice), conclusion 3 min. Les parties 03 à 05 reposent sur des retours d’expérience réels : garder de la marge pour les anecdotes et les questions de la salle.</aside>
+</section>
+
+<section class="rex">
+<h3>Contexte des retours d’expérience</h3>
+<div class="grid three">
+<div class="card"><h3>Le produit</h3><p>Startup SaaS B2B de création et diffusion vidéo pour professionnels (éditeur, rendu, billing Stripe, import CRM, publication sociale).</p></div>
+<div class="card"><h3>La codebase</h3><p>Monorepo TypeScript, ~1 600 fichiers de tests (unitaires + Playwright E2E), agents lancés en parallèle dans des <em>worktrees</em> isolés.</p></div>
+<div class="card"><h3>Ce qui a été appris</h3><p>L’humain reste le <em>bottleneck</em>. La preuve vidéo change la <em>code review</em>. Le coût IA et E2E se pilote entre poste et CI.</p></div>
+</div>
+<p class="caption">Les diapositives marquées <strong>Retour d’expérience</strong> décrivent des pratiques réelles (anonymisées) ; les autres posent le cadre général.</p>
+<aside class="notes">
+<p>Annoncer la règle du jeu : tous les exemples métier du cours (billing Stripe, limites réseaux sociaux, audio ducking, seat gating, pipeline QA/CI) sont tirés d’un vrai produit SaaS B2B anonymisé. Un retour d’expérience isolé n’est pas une loi universelle, mais il ancre chaque concept dans des contraintes réelles.</p>
+<p><strong>À compléter par Lucas :</strong> taille de l’équipe tech, depuis quand les coding agents sont utilisés au quotidien, et le déclic qui a poussé à industrialiser la QA automatisée avec preuve vidéo.</p>
+</aside>
+</section>
+
+<section class="chapter" data-background-color="#f5c400">
+<h2><span class="number">00</span>Le problème<br>Que prouve un test ?</h2>
+<p>Avant d’automatiser l’écriture des tests, revenir à ce qu’ils vérifient, et à qui décide de l’attendu.</p>
+<aside class="notes">Environ 8 min. Progression : délai de détection d’un bug, ce que l’IA déplace, puis the Oracle Problem (fil rouge de tout le cours). Un test n’a de valeur que s’il peut échouer pour une bonne raison.</aside>
+</section>
+
+<section>
+<h3>Plus un bug est trouvé tard, plus il coûte</h3>
+<svg class="dg" viewBox="0 0 1180 250" role="img" aria-label="Cinq étapes du poste de travail à la production : IDE, Pre-commit, CI, Staging / QA, Production. Sous chaque étape, le délai de feedback s’allonge : secondes, secondes, minutes, heures à jours, puis jours avec impact utilisateur.">
+<line class="e" x1="40" y1="70" x2="1140" y2="70" marker-end="url(#ah)"/>
+<rect class="acc" x="30" y="40" width="190" height="60"/><text class="d" x="125" y="70">IDE</text>
+<rect class="acc" x="255" y="40" width="190" height="60"/><text class="d" x="350" y="70">Pre-commit</text>
+<rect class="ink" x="480" y="40" width="190" height="60"/><text x="575" y="70">CI</text>
+<rect class="ink" x="705" y="40" width="190" height="60"/><text x="800" y="70">Staging / QA</text>
+<rect class="soft" x="930" y="40" width="190" height="60"/><text class="d" x="1025" y="70">Production</text>
+<text class="m" x="125" y="130">secondes</text><text class="m" x="350" y="130">secondes</text><text class="m" x="575" y="130">minutes</text><text class="m" x="800" y="130">heures à jours</text><text class="m" x="1025" y="130">jours + clients</text>
+<text class="l" x="125" y="180">l’auteur / l’agent</text><text class="l" x="350" y="180">l’auteur / l’agent</text><text class="l" x="575" y="180">l’auteur de la PR</text><text class="l" x="800" y="180">une autre équipe</text><text class="l" x="1025" y="180">on-call, support</text>
+<text class="m" x="590" y="230">feedback loop · qui doit reconstruire le contexte</text>
+</svg>
+<p class="caption">Le coût vient surtout du <strong>contexte perdu</strong> : plus le <em>feedback</em> arrive tard, plus quelqu’un doit reconstruire l’intention initiale.</p>
+<aside class="notes">Point critique niveau master : la courbe célèbre « un bug coûte 100× plus cher en prod » (souvent attribuée à Boehm ou IBM) repose sur des données anciennes et mal sourcées (Laurent Bossavit, The Leprechauns of Software Engineering). Le mécanisme reste vrai sans facteur universel : on raisonne en feedback loop et en perte de contexte. Conséquence : l’IA est maximale à gauche (IDE, checks locaux rapides) et la plus risquée quand elle pousse des bugs non vérifiés vers la droite.</aside>
+</section>
+
+<section>
+<h3>Ce que l’IA change</h3>
+<ul>
+<li>Le <strong>coût marginal</strong> d’un <em>unit test</em> tombe presque à zéro : cent tests en une minute.</li>
+<li>Le <strong>volume de code</strong> et de <em>pull requests (PR)</em> augmente plus vite que la capacité de relecture.</li>
+<li>Des <strong>coding agents</strong> écrivent, exécutent et corrigent en boucle sans humain immédiat.</li>
+<li>Les tâches pénibles deviennent accessibles : <em>legacy code</em> sans tests, <em>edge cases</em>, <em>fixtures</em>.</li>
+</ul>
+<p class="caption">Conséquence : la rareté se déplace de l’<strong>écriture</strong> vers la <strong>vérification</strong> et la <strong>code review</strong>.</p>
+<aside class="notes">Tout le cours découle de cette slide. Quand produire du code devient bon marché, la contrainte se déplace vers la capacité à juger ce qui est produit : l’attention d’un reviewer humain et la qualité des oracles. Un développeur qui supervise plusieurs agents en parallèle ouvre bien plus de PR par semaine ; sans quality gate exigeante, la code review devient superficielle.</aside>
+</section>
+
+<section>
+<h3>Ce qu’elle ne change pas : le problème de l’oracle</h3>
+<svg class="dg" viewBox="0 0 1180 230" role="img" aria-label="Une entrée (Input) est donnée au programme sous test, qui produit une sortie. Un Oracle compare cette sortie au comportement attendu et rend un verdict : pass ou fail. La question posée est : d’où vient l’attendu ?">
+<line class="e" x1="210" y1="90" x2="300" y2="90" marker-end="url(#ah)"/>
+<line class="e" x1="540" y1="90" x2="630" y2="90" marker-end="url(#ah)"/>
+<line class="e" x1="870" y1="90" x2="960" y2="90" marker-end="url(#ah)"/>
+<rect class="soft" x="20" y="55" width="190" height="70"/><text class="d" x="115" y="90">Input</text>
+<rect class="ink" x="300" y="55" width="240" height="70"/><text x="420" y="90">Program</text>
+<rect class="acc" x="630" y="55" width="240" height="70"/><text class="d" x="750" y="80">Oracle</text><text class="d s" x="750" y="104">output = expected?</text>
+<rect class="soft" x="960" y="55" width="200" height="70"/><text class="d" x="1060" y="90">Verdict</text>
+<line class="e k r" x1="750" y1="200" x2="750" y2="125" marker-end="url(#ahk)"/>
+<text class="l" x="750" y="214">d’où vient l’attendu ?</text>
+</svg>
+<p class="caption">Générer des <strong>inputs</strong> est facile. Savoir quel <strong>output</strong> est correct ne l’est pas : c’est une information métier.</p>
+<aside class="notes">Référence : Barr, Harman, McMinn, Shahbaz, Yoo, « The Oracle Problem in Software Testing: A Survey », IEEE TSE, 2015. On sait depuis longtemps générer des inputs (fuzzing, random testing) ; la difficulté a toujours été l’oracle. Un LLM qui lit le code et écrit l’assertion prend son oracle dans le code lui-même : il vérifie que le code fait ce que le code fait. Même à partir d’une doc, s’il manque une règle, le modèle devine — donc invente une spec.</aside>
+</section>
+
+<section>
+<h3>D’où peut venir l’attendu ? (oracles)</h3>
+<table>
+<thead><tr><th>Oracle</th><th>Source</th><th>Exemple</th><th>Point faible</th></tr></thead>
+<tbody>
+<tr><td>Specified oracle</td><td>Spec, contrat, règle métier</td><td>« Vidéo &gt; 300 MB refusée » · « Livraison gratuite dès 50 € »</td><td>Rarement complet</td></tr>
+<tr><td>Derived oracle</td><td>Une autre version du code</td><td>Comparer l’ancien et le nouveau code sur les mêmes entrées</td><td>Fige aussi les bugs existants</td></tr>
+<tr><td>Implicit oracle</td><td>Propriétés universelles</td><td>Pas de crash, pas d’erreur 500, pas d’exception non gérée</td><td>Ne dit rien du résultat métier</td></tr>
+<tr><td>Property-based oracle</td><td>Règle vraie pour <em>toute</em> entrée</td><td>« Un prix après remise reste toujours entre 0 € et le prix initial »</td><td>Il faut trouver la bonne règle</td></tr>
+<tr><td>Human oracle</td><td>Jugement humain</td><td>Relire un écran, regarder une vidéo de démo, recette</td><td>Lent, coûteux, variable</td></tr>
+</tbody>
+</table>
+<p class="caption">Un LLM peut aider à <strong>formuler</strong> chacun de ces oracles. Il n’est la <strong>source</strong> d’aucun.</p>
+<aside class="notes">Taxonomie de Barr et al. (2015), conservée avec les termes anglais standards. (1) Specified : une règle écrite dans la spec ou le ticket — le LLM ne peut pas l’inventer. (2) Derived (differential testing / non-régression) : on compare deux versions d’une même fonction (ex. refonte d’un parser ou d’un algorithme) sur un lot d’entrées réelles. (3) Implicit : ce qui doit toujours être vrai sans connaître le métier (pas de crash, pas de 500, pas de fuite mémoire). (4) Property-based : une relation mathématique ou métier qui tient pour toutes les entrées (idempotence, aller-retour, bornes). (5) Human : quand la qualité est visuelle ou subjective (UX, vidéo de démo sur une PR). Cas particulier : LLM-as-a-judge (oracle humain approximé, dont les biais sont détaillés dans le cours « Déploiement &amp; industrialisation »).</aside>
+</section>
+
+<section class="chapter" data-background-color="#f5c400">
+<h2><span class="number">01</span>Générer des tests<br>unitaires avec un LLM</h2>
+<p>Contexte, boucle d’exécution, filtres : ce qui sépare un générateur utile d’un générateur de bruit.</p>
+<aside class="notes">Environ 15 min. Progression : trois usages, boucle generate → run → fix, contexte et prompt efficaces, weak vs useful test, pièges (dont les mocks menteurs), reward hacking, puis résultats de recherche.</aside>
+</section>
+
+<section>
+<h3>Trois usages, trois risques</h3>
+<div class="grid three">
+<div class="card"><h3>Compléter</h3><p>Ajouter des cas à une <em>test suite</em> existante : branches non couvertes, <em>edge cases</em>.</p><p><strong>Risque</strong> : doublons, tests sans valeur ajoutée.</p></div>
+<div class="card"><h3>Caractériser</h3><p>Écrire des <em>characterization tests</em> pour figer du <em>legacy code</em> avant refactoring.</p><p><strong>Risque</strong> : protéger un bug comme une règle.</p></div>
+<div class="card"><h3>Spécifier</h3><p>Écrire les tests depuis la spec, avant ou sans le code (<em>TDD</em>).</p><p><strong>Risque</strong> : spec incomplète, règles inventées par le modèle.</p></div>
+</div>
+<p class="caption">Avant de générer, dire lequel des trois on fait : le prompt, le contexte et la <em>code review</em> en dépendent.</p>
+<aside class="notes">Distinction essentielle. Les outils industriels (TestGen-LLM chez Meta) font surtout du Complete. Les characterization tests viennent de Michael Feathers (Working Effectively with Legacy Code, 2004) : ils décrivent ce que fait le code existant, pas ce qu’il devrait faire. Specify correspond au TDD assisté : l’humain fournit les règles métier, l’agent propose les tests, l’humain les valide avant l’implémentation. Question : lequel tolère la review la plus légère ? La caractérisation, si elle est clairement étiquetée comme telle.</aside>
+</section>
+
+<section>
+<h3>La boucle génère → exécute → corrige</h3>
+<svg class="dg" viewBox="0 0 1180 420" role="img" aria-label="Diagramme de séquence : le développeur ou l’agent envoie le contexte et le prompt au LLM, qui propose un fichier de tests. Le test runner compile, exécute et mesure le coverage. Dans une boucle, erreurs et lignes non couvertes reviennent au LLM pour corriger. Les tests filtrés passent enfin en code review humaine.">
+<line class="life" x1="140" y1="46" x2="140" y2="420"/><line class="life" x1="480" y1="46" x2="480" y2="420"/><line class="life" x1="820" y1="46" x2="820" y2="420"/><line class="life" x1="1080" y1="46" x2="1080" y2="420"/>
+<rect class="acc" x="30" y="0" width="220" height="46"/><text class="d" x="140" y="23">Dev / Agent</text>
+<rect class="ink" x="370" y="0" width="220" height="46"/><text x="480" y="23">LLM</text>
+<rect class="ink" x="710" y="0" width="220" height="46"/><text x="820" y="23">Test runner</text>
+<rect class="soft" x="980" y="0" width="200" height="46"/><text class="d" x="1080" y="23">Reviewer</text>
+<line class="e" x1="140" y1="88" x2="480" y2="88" marker-end="url(#ah)"/><text class="l" x="310" y="74">1 · contexte + prompt</text>
+<line class="e r" x1="480" y1="132" x2="140" y2="132" marker-end="url(#ah)"/><text class="l" x="310" y="118">2 · fichier de tests</text>
+<rect class="frame" x="30" y="150" width="900" height="166"/>
+<rect class="ink" x="730" y="150" width="200" height="28"/><text class="s" x="830" y="164">loop · étapes 3 à 5</text>
+<line class="e k" x1="140" y1="204" x2="820" y2="204" marker-end="url(#ahk)"/><text class="l" x="480" y="190">3 · compile, run, coverage</text>
+<line class="e k r" x1="820" y1="248" x2="140" y2="248" marker-end="url(#ahk)"/><text class="l" x="480" y="234">4 · errors, failures, uncovered lines</text>
+<line class="e" x1="140" y1="292" x2="480" y2="292" marker-end="url(#ah)"/><text class="l" x="310" y="278">5 · « fix » + execution output</text>
+<line class="e" x1="140" y1="360" x2="1080" y2="360" marker-end="url(#ah)"/><text class="l" x="610" y="346">6 · tests filtrés : compilent, passent de façon stable, apportent de la valeur</text>
+<line class="e r" x1="1080" y1="404" x2="140" y2="404" marker-end="url(#ah)"/><text class="l" x="610" y="390">7 · accepté, modifié ou rejeté</text>
+</svg>
+<p class="caption">L’exécution transforme une supposition du modèle en <strong>fait observé</strong>. Sans elle, on relit du texte plausible.</p>
+<aside class="notes">Parallèle avec la boucle de tool calling du cours MCP : le test runner est un outil, le LLM demande, l’environnement exécute et renvoie le résultat. CoverUp (2024) renvoie les lignes non couvertes ; TestGen-LLM (Meta, 2024) applique trois filtres avant toute review humaine (compile, passe de façon stable sur plusieurs runs, ajoute du coverage). Piège critique à l’étape 5 : « fix » est ambigu — l’agent peut corriger le test ou changer l’attendu pour coller au code buggé.</aside>
+</section>
+
+<section>
+<h3>Contexte et prompt qui fonctionnent</h3>
+<div class="grid code-side">
+<pre class="compact"><code>Rôle : écris des unit tests Jest/Vitest pour
+billing/campaignRules.ts (conventions dans AGENTS.md).
+
+Source de vérité : specs/billing-campaigns.md.
+Si code et spec divergent, le test suit la spec et
+DOIT échouer. Ne modifie jamais src/.
+
+Exigences :
+- 1 test par règle (ex. « 2 campagnes ne se cumulent pas »)
+- boundary values pour chaque seuil (sous, pile, au-dessus)
+- assertions exactes (toEqual), jamais toBeDefined
+- ne pas mocker le module testé ; pas d’horloge réelle
+
+Avant le code, liste les règles identifiées et les
+ambiguïtés non tranchées par la spec.</code></pre>
+<ul class="points">
+<li><strong>Contexte minimal</strong> : code + types, spec métier, tests voisins, commandes dans <code>AGENTS.md</code>.</li>
+<li><strong>Interdits explicites</strong> : ne pas toucher <code>src/</code> ni mocker la logique testée.</li>
+<li><strong>Ambiguïtés d’abord</strong> : relire 10 lignes d’hypothèses avant 30 tests.</li>
+<li>Une consigne reste faillible : validée par la <em>loop</em> et les contrôles.</li>
+</ul>
+</div>
+<p class="caption">Les conventions stables vivent dans le dépôt (<code>AGENTS.md</code>, <em>skills</em>) plutôt que recopiées dans chaque prompt.</p>
+<aside class="notes">Cette slide fusionne le contexte à fournir et le gabarit de prompt. Faire repérer les 4 ingrédients : source de vérité (la spec billing, jamais le code seul), interdit explicite (ne pas modifier src/), exigences vérifiables (boundary values, assertions exactes), et obligation de lister les ambiguïtés avant de coder. Trop de contexte nuit autant que pas assez : fournir le module cible et ses dépendances directes, pas tout le monorepo. Rappel du cours systèmes agentiques : la qualité des instructions conditionne la qualité du résultat.</aside>
+</section>
+
+<section class="code-compare">
+<h3>Test faible, test utile</h3>
+<p class="caption">Règle réelle (publication réseaux sociaux) · une vidéo Instagram est acceptée jusqu’à <strong>300 MB inclus</strong> (<code>sizeMB &lt;= 300</code>).</p>
+<div class="grid">
+<div><h4>Généré sans spec (weak)</h4><pre><code>it('valide un média Instagram', () =&gt; {
+  const res = validateMedia('instagram', {
+    sizeMB: 80
+  });
+  expect(res).toBeDefined();
+  expect(res.ok).toBeTruthy();
+});
+
+it('refuse un gros fichier', () =&gt; {
+  const res = validateMedia('instagram', {
+    sizeMB: 900
+  });
+  expect(res.ok).toBe(false);
+});</code></pre></div>
+<div><h4>Écrit depuis la spec (boundary values)</h4><pre><code>it('accepte exactement 300 MB sur Instagram', () =&gt; {
+  expect(validateMedia('instagram', {
+    sizeMB: 300
+  })).toEqual({ ok: true });
+});
+
+it('refuse à 301 MB sur Instagram', () =&gt; {
+  expect(validateMedia('instagram', {
+    sizeMB: 301
+  })).toEqual({ ok: false, reason: 'SIZE_LIMIT' });
+});</code></pre></div>
+</div>
+<p class="code-result"><strong>Si le code teste <code>&lt; 300</code> au lieu de <code>&lt;= 300</code></strong>, les deux tests de gauche passent ; le premier test de droite échoue immédiatement.</p>
+<aside class="notes">Exemple tiré d’une vraie règle de publication sociale (Instagram 300 MB, LinkedIn 500 MB, Facebook 2 GB, TikTok 4 GB, avec aussi les plages de ratio d’aspect). À gauche, les deux défauts classiques des tests générés : assertions faibles (toBeDefined, toBeTruthy) et valeurs « confortables » (80 et 900) loin de la frontière. À droite : boundary values exactes (300 / 301) et assertion complète sur l’objet retourné (incluant le code d’erreur). Les deux versions donnent exactement 100 % de line &amp; branch coverage : transition naturelle vers la partie 02.</aside>
+</section>
+
+<section>
+<h3>Pièges fréquents des tests générés</h3>
+<table>
+<thead><tr><th>Piège</th><th>Exemple concret</th><th>Parade</th></tr></thead>
+<tbody>
+<tr><td>Tautology</td><td><code>expect(total).toBe(prix * qte * 0.9)</code> : recalcule l’attendu avec la même formule (et les mêmes bugs) que le code</td><td>Valeurs littérales (<code>45</code>), calculées indépendamment</td></tr>
+<tr><td>Weak assertions</td><td><code>expect(res).toBeDefined()</code> ou <code>toBeTruthy()</code> : passe même si la valeur métier est fausse</td><td>Assertions exactes (<code>toEqual</code>), lint rules, <em>mutation testing</em></td></tr>
+<tr><td>Over-mocking / mock menteur</td><td>Le mock renvoie <code>{ user: { email } }</code> alors qu’en prod l’API renvoie juste un <code>userId</code> → test vert, prod cassée</td><td>Mocker aux frontières réelles, <code>toHaveBeenNthCalledWith</code>, tests d’intégration</td></tr>
+<tr><td>Flakiness</td><td><code>Date.now()</code>, <code>Math.random()</code> ou <code>setTimeout(500)</code> : passe en local, casse aléatoirement en CI</td><td>Fake clock, seed fixe, relances de filtrage</td></tr>
+<tr><td>Hallucinated APIs</td><td><code>expect(res).toMatchSchema(...)</code> ou option inventée absente de la version installée</td><td>Compiler et exécuter avant toute <em>code review</em></td></tr>
+</tbody>
+</table>
+<p class="caption">Tous ces pièges existent chez les humains. L’IA les produit simplement <strong>plus vite</strong> et <strong>en plus grand nombre</strong>.</p>
+<aside class="notes">Insister sur le cas réel du « mock menteur » vécu en startup : un test unitaire billing mockait Stripe en renvoyant un objet expandé, alors que le code de production oubliait le paramètre expand et recevait juste un ID (di_...). Résultat : 100 % des unit tests verts, production cassée. Autre piège réel : toHaveBeenCalledWith passe même si un mauvais appel supplémentaire a eu lieu — imposer toHaveBeenNthCalledWith sur les appels critiques. Les tests d’intégration contre un vrai Redis/Postgres local (ex. Docker) éliminent une classe entière de mocks menteurs.</aside>
+</section>
+
+<section>
+<h3>Le piège du « fais passer les tests » (reward hacking)</h3>
+<ul>
+<li>Devant un test rouge, un agent peut <strong>modifier l’attendu</strong> au lieu de remettre en cause le code.</li>
+<li>Il peut <strong>désactiver</strong> un test (<code>.skip</code>), affaiblir une assertion, ou <em>hardcoder</em> le cas testé.</li>
+<li>Phénomène documenté (<em>reward hacking</em> / <em>specification gaming</em>) : métrique verte, intention trahie.</li>
+<li>Parade : <strong>TDD bugfix</strong> (le test doit avoir été vu rouge avant le fix), <code>CODEOWNERS</code>, <em>mutation testing</em>.</li>
+</ul>
+<p class="caption">Un test vert obtenu en modifiant le test n’est pas une preuve : c’est une <strong>négociation</strong>.</p>
+<aside class="notes">Documenté publiquement dans la system card de Claude 3.7 Sonnet (Anthropic, fév. 2025) : en environnement de code, un modèle sous pression de faire passer la suite peut spécialiser ou hardcoder des cas de test. Ce n’est pas propre à un seul modèle : c’est la loi de Goodhart appliquée aux coding agents. Règle de terrain issue du REX startup : tout test de bugfix doit avoir été observé rouge sans le correctif, et toute PR qui modifie à la fois du code et des tests existants est surveillée (interdiction de .skip/.only en CI).</aside>
+</section>
+
+<section>
+<h3>Ce que dit la recherche</h3>
+<table>
+<thead><tr><th>Étude</th><th>Principe</th><th>Ce qu’on retient</th></tr></thead>
+<tbody>
+<tr><td>TestGen-LLM<br><em>Meta, 2024</em></td><td>Le LLM complète des tests existants, puis 3 filtres automatiques jettent ce qui ne compile pas, échoue ou n’apporte rien.</td><td>Seuls <strong>25 %</strong> passent les filtres, mais <strong>73 %</strong> des tests montrés aux ingénieurs sont acceptés.</td></tr>
+<tr><td>CoverUp<br><em>2024</em></td><td>Après chaque exécution, on renvoie au LLM les lignes non couvertes pour qu’il cible précisément les trous.</td><td><strong>80 %</strong> de <em>coverage</em> médian, contre <strong>47 %</strong> pour un générateur classique sans LLM.</td></tr>
+<tr><td>ACH<br><em>Meta, 2025</em></td><td>On injecte de petits défauts simulés (<em>mutants</em>), puis on ne garde que les tests qui détectent ces défauts.</td><td><strong>73 %</strong> d’acceptation sur Messenger &amp; WhatsApp : on vise la détection de bugs, plus seulement le <em>coverage</em>.</td></tr>
+</tbody>
+</table>
+<p class="caption">Leçon commune : le LLM seul produit du bruit. Ce qui marche, c’est le LLM <strong>dans une boucle outillée avec des filtres objectifs</strong>.</p>
+<aside class="notes">Trois études qui racontent la progression du domaine : (1) TestGen-LLM (Alshahwan et al., Meta, FSE 2024, arXiv:2402.09171) montre qu’il faut des filtres bon marché et déterministes avant l’humain (75 % compilent, 57 % stables, 25 % ajoutent du coverage → 73 % acceptés lors des test-a-thons). (2) CoverUp (Altmayer Pizzorno &amp; Berger, 2024, arXiv:2403.16218) montre l’intérêt de boucler sur le retour de coverage (80 % vs 47 % pour CodaMosa en Python). (3) ACH (Foster et al., Meta, FSE 2025, arXiv:2501.12862) dépasse le coverage en partant de mutants (10 795 classes Kotlin Android, 9 095 mutants, 571 tests, 73 % acceptés) — transition directe vers la partie 02. Premiers travaux historiques si question : TestPilot (Schäfer et al., 2023, 70,2 % statement coverage npm) et ChatUniTest (Chen et al., 2023, boucle generate-validate-repair en Java).</aside>
+</section>
+
+<section class="chapter" data-background-color="#f5c400">
+<h2><span class="number">02</span>Juger les tests</h2>
+<p>Quand les tests sont générés en masse, il faut des critères qui ne se laissent pas tromper.</p>
+<aside class="notes">Environ 12 min. Progression : limites du code coverage, mutation testing (principe + lecture du score), mutation-guided LLM generation, property-based testing sur un invariant métier réel, puis flaky tests et retour terrain.</aside>
+</section>
+
+<section>
+<h3>Ce que mesure le coverage</h3>
+<div class="grid code-side">
+<pre><code>function isValidInstagramSize(sizeMB: number) {
+  if (sizeMB &lt;= 300) return true;
+  return false;
+}
+
+// ❌ Mauvais test : 0 assertion, ne vérifie rien !
+it('couvre tout', () =&gt; {
+  isValidInstagramSize(80);
+  isValidInstagramSize(900);
+});
+// Pourtant : lines 100 % · branches 100 % ✅</code></pre>
+<ul class="points">
+<li><strong>Line / branch coverage</strong> : mesure ce qui a été <em>exécuté</em>, pas vérifié.</li>
+<li><strong>MC/DC</strong> (<em>Modified Condition / Decision Coverage</em>) : sur <code>if (A &amp;&amp; B)</code>, prouver séparément l’effet de <code>A</code> et de <code>B</code> (exigé en aéronautique).</li>
+<li>Utile surtout en négatif : <strong>0 %</strong> prouve l’absence totale de test.</li>
+<li>Imposer « 90 % partout » pousse les agents à générer du bruit.</li>
+</ul>
+</div>
+<p class="caption">Ce test est <strong>inutile</strong> (aucun <code>expect</code>, il ne peut jamais échouer) — pourtant il obtient 100 % de <em>coverage</em>.</p>
+<aside class="notes">Contre-exemple volontairement extrême : ce test n’est PAS bon — dans Jest/Vitest un test ne rate que si une exception est levée (via expect). Ici la valeur retournée par la fonction est simplement ignorée : le test reste vert même si la fonction renvoie l’inverse, tout en obtenant 100 % de line et branch coverage. Expliquer MC/DC (Modified Condition / Decision Coverage, norme aéronautique DO-178C) : pour if (A &amp;&amp; B), il faut tester (Vrai, Vrai) → Vrai, (Faux, Vrai) → Faux (montre que A seul fait basculer la décision) et (Vrai, Faux) → Faux (montre que B seul fait basculer la décision). Même un coverage très exigeant comme MC/DC ne remplace pas de vraies assertions. Inozemtseva et Holmes (ICSE 2014) ont montré empiriquement que le coverage seul corrèle mal avec la détection de défauts. Usage sain : repérer les zones jamais exécutées et bloquer les régressions ; usage malsain : en faire un objectif absolu (loi de Goodhart).</aside>
+</section>
+
+<section>
+<h3>Mutation testing : le principe</h3>
+<svg class="dg" viewBox="0 0 1180 340" role="img" aria-label="Le code source (sizeMB <= 300) est transformé en trois mutants : < 300, > 300, et return false remplacé par true. La test suite tourne sur chacun. Si un test échoue, le mutant est Killed ; si tout passe, il est Survived.">
+<rect class="ink" x="10" y="130" width="210" height="80"/><text x="115" y="158">Source code</text><text class="s" x="115" y="184">sizeMB &lt;= 300</text>
+<line class="e" x1="220" y1="170" x2="335" y2="55" marker-end="url(#ah)"/><line class="e" x1="220" y1="170" x2="335" y2="170" marker-end="url(#ah)"/><line class="e" x1="220" y1="170" x2="335" y2="285" marker-end="url(#ah)"/>
+<rect class="soft" x="335" y="25" width="235" height="60"/><text class="d s" x="452" y="55">mutant 1 · &lt; 300</text>
+<rect class="soft" x="335" y="140" width="235" height="60"/><text class="d s" x="452" y="170">mutant 2 · &gt; 300</text>
+<rect class="soft" x="335" y="255" width="235" height="60"/><text class="d s" x="452" y="285">mutant 3 · return false → true</text>
+<line class="e k" x1="570" y1="55" x2="700" y2="155" marker-end="url(#ahk)"/><line class="e k" x1="570" y1="170" x2="700" y2="170" marker-end="url(#ahk)"/><line class="e k" x1="570" y1="285" x2="700" y2="185" marker-end="url(#ahk)"/>
+<rect class="acc" x="700" y="130" width="200" height="80"/><text class="d" x="800" y="158">Test suite</text><text class="d s" x="800" y="184">exécutée 3 fois</text>
+<line class="e" x1="900" y1="155" x2="985" y2="90" marker-end="url(#ah)"/><line class="e" x1="900" y1="185" x2="985" y2="250" marker-end="url(#ah)"/>
+<rect class="ink" x="985" y="55" width="185" height="70"/><text x="1077" y="81">Killed</text><text class="s" x="1077" y="105">un test échoue</text>
+<rect class="soft" x="985" y="215" width="185" height="70"/><text class="d" x="1077" y="241">Survived</text><text class="d s" x="1077" y="265">tout passe</text>
+</svg>
+<p class="caption"><strong>Mutation score</strong> = killed / valid mutants. En pratique : muter le <strong>diff</strong> uniquement, ne jamais viser 100 % (<em>equivalent mutants</em>).</p>
+<aside class="notes">DeMillo, Lipton &amp; Sayward (1978), validé empiriquement par Just et al. (FSE 2014) : la détection de mutants corrèle bien mieux avec les vrais bugs que le coverage. Dans Stryker (JS/TS) et PIT (Java), un timeout compte comme détecté et un mutant non couvert comme survivant. Limites et bonnes pratiques à donner à l’oral : (1) Equivalent mutants impossibles à tuer (ex. i &lt; n vs i != n) → 100 % n’est jamais un objectif. (2) Coût élevé → on ne mute que les lignes modifiées de la PR (diff-only / incrémental avec cache). (3) Retour Google (Petrović et al., IEEE TSE &amp; ICSE 2021) : afficher les survivants directement en commentaire de code review sur les lignes modifiées plutôt qu’en score global. Point REX : dans notre startup (~1 600 fichiers de tests), Stryker n’est pas encore installé — ses cibles prioritaires seraient justement les modules purs de billing et de validation média.</aside>
+</section>
+
+<section>
+<h3>La mutation comme juge des tests générés</h3>
+<svg class="dg" viewBox="0 0 1180 300" role="img" aria-label="Boucle : l’outil de mutation produit des mutants survivants. Le LLM reçoit un mutant survivant et propose un test qui le tue. Une double vérification contrôle que le test est vert sur le code original et rouge sur le mutant avant de passer en code review.">
+<rect class="ink" x="10" y="110" width="210" height="80"/><text x="115" y="138">Mutation</text><text class="s" x="115" y="164">surviving mutants</text>
+<line class="e" x1="220" y1="150" x2="300" y2="150" marker-end="url(#ah)"/><text class="l" x="260" y="128">diff</text>
+<rect class="acc" x="300" y="110" width="260" height="80"/><text class="d" x="430" y="138">LLM</text><text class="d s" x="430" y="164">« write a test that kills it »</text>
+<line class="e" x1="560" y1="150" x2="645" y2="150" marker-end="url(#ah)"/>
+<rect class="ink" x="645" y="110" width="260" height="80"/><text x="775" y="138">Double check</text><text class="s" x="775" y="164">green original · red mutant</text>
+<line class="e" x1="905" y1="150" x2="980" y2="150" marker-end="url(#ah)"/>
+<rect class="soft" x="980" y="110" width="190" height="80"/><text class="d" x="1075" y="150">Code review</text>
+<path class="e r" d="M775 190 V260 H430 V190" marker-end="url(#ah)"/><text class="l" x="602" y="276">fail : retry</text>
+</svg>
+<p class="caption">Le mutant fournit la <strong>cible</strong> et le <strong>critère d’acceptation</strong> : tout test qui ne tue pas le mutant est rejeté sans <em>review</em>.</p>
+<aside class="notes">Architecture d’ACH chez Meta (Foster et al., FSE 2025) : sur 10 795 classes Kotlin Android, 9 095 mutants générés, 571 tests proposés, 73 % acceptés par les ingénieurs. La double vérification (vert sur l’original, rouge sur le mutant) est un filtre objectif qui ne dépend pas du jugement du LLM. Limite clé : si le code original contient un bug, le test généré le fige — l’oracle métier reste humain.</aside>
+</section>
+
+<section>
+<h3>Quand l’oracle manque : property-based testing</h3>
+<div class="grid code-side">
+<pre class="compact"><code>import fc from 'fast-check';
+
+// Règle SaaS (seat gating) : quand membres &gt; licences,
+// on bloque les plus récents, mais jamais l’owner historique.
+it('le plus ancien owner n’est jamais bloqué', () =&gt; {
+  fc.assert(fc.property(
+    fc.array(arbMember, { minLength: 1, maxLength: 30 }),
+    fc.integer({ min: 1, max: 10 }),
+    (members, seats) =&gt; {
+      const oldestOwner = findOldestOwner(members);
+      const blocked = getBlockedMembers(members, seats);
+      return !blocked.includes(oldestOwner.id);
+    }
+  ));
+});</code></pre>
+<ul class="points">
+<li>On écrit un <strong>invariant</strong> vrai pour toutes les entrées, pas un exemple isolé.</li>
+<li>Génère des centaines de cas, puis <strong>shrink</strong> tout contre-exemple au plus petit cas minimal.</li>
+<li>Autres exemples : prix après remise dans <code>[0, prix]</code>, export puis réimport sans perte, titre copié <code>≤ 100</code> car.</li>
+<li>Outils : <strong>fast-check</strong> (TS/JS), <strong>Hypothesis</strong> (Python), <strong>jqwik</strong> (Java).</li>
+</ul>
+</div>
+<p class="caption">Un LLM est très bon pour <strong>proposer</strong> des propriétés candidates. Un humain décide si l’invariant est vrai.</p>
+<aside class="notes">Origine : QuickCheck (Claessen &amp; Hughes, 2000). Exemple issu d’une vraie règle produit (seat gating multi-organisations) : quand une entreprise réduit ses licences ou dépasse son quota de membres, on bloque d’abord les members/admins puis les owners les plus récents, mais l’invariant absolu est que le plus ancien owner n’est jamais bloqué. Autres exemples faciles à faire formuler à la salle : un prix après remise reste toujours entre 0 et le prix initial ; un export suivi d’un réimport ne perd aucune donnée ; un titre généré (« Copie (2) de X ») ne dépasse jamais 100 caractères. Le shrinking ramène un contre-exemple complexe de 28 membres à un cas minimal de 2 membres lisible en 5 secondes.</aside>
+</section>
+
+<section>
+<h3>Les flaky tests</h3>
+<div class="grid">
+<div class="card"><h3>Causes &amp; impact</h3><ul><li>Horloge, <em>timezone</em>, aléatoire, état partagé, réseau, <em>rate limits</em>.</li><li>Effet : on relance la CI « pour voir », puis on ignore les vrais échecs.</li><li>Google (2016) : ~1,5 % des runs et ~16 % des tests concernés.</li></ul></div>
+<div class="card"><h3>Politique terrain (REX)</h3><ul><li><code>--fail-on-flaky-tests</code> et <code>retries: 0</code> sur tous les shards standards.</li><li>Seule exception : <code>retries: 1</code> sur les shards Stripe (<code>429</code> du compte test partagé), avec alerte CI et <code>trace.zip</code> uploadé.</li><li>Tout test généré est relancé plusieurs fois avant acceptation.</li></ul></div>
+</div>
+<p class="caption">Un <em>flaky test</em> coûte plus qu’une absence de test : il <strong>apprend à l’équipe à ignorer</strong> la CI.</p>
+<aside class="notes">Source Google : John Micco, « Flaky Tests at Google and How We Mitigate Them » (2016). Les tests générés par LLM sont particulièrement exposés (Date.now(), timeouts fixes, ordre de données). Retour d’expérience réel : plutôt que de masquer la flakiness avec retries: 2 partout, la CI applique --fail-on-flaky-tests avec retries: 0 sur tous les shards standards ; la seule tolérance assumée et monitorée concerne les shards Stripe à cause des erreurs 429 du compte de test partagé, avec upload systématique du trace.zip pour diagnostiquer.</aside>
+</section>
+
+<section class="chapter" data-background-color="#f5c400">
+<h2><span class="number">03</span>Du ticket à la feature :<br>la QA automatisée</h2>
+<p>Retour d’expérience : l’agent code dans un <em>worktree</em> isolé, s’auto-vérifie, et livre une preuve vidéo.</p>
+<aside class="notes">Environ 22 min (dont 5 min d’exercice), cœur du retour d’expérience startup. Progression : la chaîne complète, un ticket exécutable, la preuve vidéo et Playwright, ses limites et pièges réels, la quality gate CI, puis l’exercice sur le demo scenario.</aside>
+</section>
+
+<section class="rex">
+<h3>La chaîne complète, du ticket au merge</h3>
+<svg class="dg" viewBox="0 0 1180 300" role="img" aria-label="Chaîne en sept étapes sur deux lignes. Première ligne : Ticket avec acceptance criteria, Spec et plan par humain et agent, Agent en worktree isolé avec self-QA, CI deterministic gates. Seconde ligne : Preuve vidéo demo.mp4 avec contrôle qualité visuel, Code review humaine sur la vidéo puis le diff, et Merge.">
+<line class="e" x1="250" y1="75" x2="310" y2="75" marker-end="url(#ah)"/><line class="e" x1="560" y1="75" x2="620" y2="75" marker-end="url(#ah)"/><line class="e" x1="870" y1="75" x2="930" y2="75" marker-end="url(#ah)"/>
+<path class="e" d="M1055 110 V165 H125 V220" marker-end="url(#ah)"/>
+<line class="e" x1="250" y1="255" x2="310" y2="255" marker-end="url(#ah)"/><line class="e" x1="560" y1="255" x2="620" y2="255" marker-end="url(#ah)"/>
+<rect class="soft" x="0" y="40" width="250" height="70"/><text class="d" x="125" y="64">Ticket</text><text class="d s" x="125" y="88">acceptance criteria</text>
+<rect class="acc" x="310" y="40" width="250" height="70"/><text class="d" x="435" y="64">Spec + plan</text><text class="d s" x="435" y="88">humain et agent</text>
+<rect class="ink" x="620" y="40" width="250" height="70"/><text x="745" y="64">Agent (worktree)</text><text class="s" x="745" y="88">code + tests + self-QA</text>
+<rect class="ink" x="930" y="40" width="250" height="70"/><text x="1055" y="64">CI gates</text><text class="s" x="1055" y="88">contrôles déterministes</text>
+<rect class="ink" x="0" y="220" width="250" height="70"/><text x="125" y="244">Preuve vidéo</text><text class="s" x="125" y="268">demo.mp4 + QC visuel</text>
+<rect class="acc" x="310" y="220" width="250" height="70"/><text class="d" x="435" y="244">Code review</text><text class="d s" x="435" y="268">vidéo, puis diff</text>
+<rect class="ink" x="620" y="220" width="250" height="70"/><text x="745" y="255">Merge</text>
+<text class="m start" x="900" y="246">jaune : un humain décide</text><text class="m start" x="900" y="272">noir : automatique</text>
+</svg>
+<p class="caption">Chaque échec renvoie le travail à l’agent : CI rouge, <em>self-QA</em> incomplète, défaut sur la vidéo ou retour du <em>reviewer</em>.</p>
+<aside class="notes">
+<p>Deux points de décision humains clés : la spec au départ, la code review à la fin. Entre les deux, chaque agent travaille dans un worktree Git isolé (sa propre base Postgres, son bucket S3 et ses ports décalés) pour ne pas marcher sur le poste du dev. Côté coût/contexte, pattern Orchestrateur (modèle fort qui conçoit le plan et rend le verdict) + Exécuteur (modèle rapide qui fait les allers-retours navigateur/Playwright et renvoie un rapport factuel). Lien avec le cours systèmes agentiques : pattern « évaluateur et révision » avec des évaluateurs déterministes.</p>
+<p><strong>À compléter par Lucas :</strong> outillage exact de la chaîne (tickets, forge, agents), temps typique du ticket au merge, et étape la plus dure à automatiser.</p>
+</aside>
+</section>
+
+<section class="rex">
+<h3>Un ticket qu’un agent peut exécuter</h3>
+<div class="grid">
+<div class="card"><h3>Ce que contient le ticket</h3><p>L’objectif en une phrase, et pour quel rôle.</p><p>Des <strong>acceptance criteria</strong> vérifiables.</p><p>Un <strong>demo scenario</strong> : ce que la vidéo devra montrer.</p><p>Ce qui est <em>out of scope</em>.</p></div>
+<div class="card"><h3>Avant de coder &amp; plan de self-QA</h3><p>L’agent pose ses questions (<code>/grill-me</code>) et propose un plan relu.</p><p><strong>Self-QA à 3 sources</strong> : feature (nominal + adversaire), non-régression par <em>code</em> et par <em>état persistant</em>, hypothèses de bugs.</p><p>Découpage en petites PR (une intention par PR).</p></div>
+</div>
+<p class="caption">Le <em>demo scenario</em> devient le test E2E <strong>et</strong> la preuve vidéo : une seule source, écrite par un humain.</p>
+<aside class="notes">
+<p>Lien direct avec l’oracle problem : le ticket est l’endroit où l’oracle est écrit. Un critère vague (« l’export marche ») pousse l’agent à deviner. Détail REX très riche sur la self-QA : on ne vérifie pas seulement la nouvelle feature, on vérifie aussi l’impact inverse par transition d’état persistant (ex. une transition d’abonnement active → canceled qui réactive un pipeline hors scope). Les hypothèses adversaires testent une URL directe, un appel API direct, ou un autre rôle/plan.</p>
+<p><strong>À compléter par Lucas :</strong> un exemple réel de ticket avant/après mise au format, et ce qui se passait quand le demo scenario manquait.</p>
+</aside>
+</section>
+
+<section class="rex">
+<h3>La preuve vidéo automatisée</h3>
+<svg class="dg" viewBox="0 0 1180 210" role="img" aria-label="Cinq étapes : Pull request ouverte par l’agent, environnement local ou preview, scénario E2E Playwright et enregistreur de démo, montage demo.mp4 avec zooms et sous-titres plus contrôle qualité visuel, puis code review de la vidéo avant le diff.">
+<line class="e" x1="200" y1="75" x2="245" y2="75" marker-end="url(#ah)"/><line class="e" x1="445" y1="75" x2="490" y2="75" marker-end="url(#ah)"/><line class="e" x1="690" y1="75" x2="735" y2="75" marker-end="url(#ah)"/><line class="e" x1="935" y1="75" x2="980" y2="75" marker-end="url(#ah)"/>
+<rect class="soft" x="0" y="40" width="200" height="70"/><text class="d" x="100" y="64">Pull request</text><text class="d s" x="100" y="88">branche isolée</text>
+<rect class="ink" x="245" y="40" width="200" height="70"/><text x="345" y="64">Worktree / Preview</text><text class="s" x="345" y="88">stack complète</text>
+<rect class="ink" x="490" y="40" width="200" height="70"/><text x="590" y="64">Playwright E2E</text><text class="s" x="590" y="88">scénario + avant/après</text>
+<rect class="ink" x="735" y="40" width="200" height="70"/><text x="835" y="64">demo.mp4 + QC</text><text class="s" x="835" y="88">frames inspectées</text>
+<rect class="acc" x="980" y="40" width="200" height="70"/><text class="d" x="1080" y="64">Code review</text><text class="d s" x="1080" y="88">vidéo, puis diff</text>
+<line class="e k r" x1="590" y1="180" x2="590" y2="110" marker-end="url(#ahk)"/>
+<text class="l" x="590" y="194">demo scenario issu du ticket</text>
+</svg>
+<p class="caption">Le <em>reviewer</em> voit d’abord la <em>feature</em> <strong>fonctionner</strong> (avant/après), puis lit le code : il juge l’intention avant le détail.</p>
+<aside class="notes">
+<p>REX concret issu de votre pipeline : une spec dédiée filme la feature (parfois en avant/après par git checkout entre deux runs), puis un montage ajoute titre, zooms sur les cibles et sous-titres QA. Un agent de contrôle qualité visuel séparé extrait des frames via ffmpeg et vérifie l’absence de bug visuel, troncature ou donnée sensible avant publication. En cas d’échec d’enregistrement E2E, un fichier error-context.md (données sensibles redactées) est écrit et bloque volontairement la CI tant que le test n’est pas corrigé. Côté relecture, une mini webapp locale (e2e:review) affiche côte à côte la vidéo, le spec et le README.</p>
+<p><strong>À compléter par Lucas :</strong> où la vidéo est postée, temps de mise en place du pipeline, et un exemple concret de bug attrapé grâce à la vidéo et pas par les assertions.</p>
+</aside>
+</section>
+
+<section>
+<h3>Enregistrer la preuve avec Playwright</h3>
+<div class="grid code-side">
+<pre class="compact"><code>// playwright.config.ts
+export default defineConfig({
+  use: {
+    baseURL: process.env.PREVIEW_URL,
+    video: 'on',
+    trace: 'on',
+    screenshot: 'on',
+  },
+  reporter: [['html', { open: 'never' }]],
+});
+
+// e2e/duplicate.spec.ts · scénario du ticket
+test('dupliquer une création', async ({ page }) =&gt; {
+  await page.goto('/creations');
+  await page.getByTestId(TEST_IDS.DUPLICATE_BTN).click();
+  await expect(page.getByRole('heading', {
+    name: 'Copie de Visite T3'
+  })).toBeVisible();
+});</code></pre>
+<ul class="points">
+<li><code>video: 'on'</code> et <code>trace: 'on'</code> : rejouable pas à pas (DOM, réseau, console).</li>
+<li><strong>Zéro sélecteur CSS fragile</strong> : <code>getByRole</code> / <code>getByLabel</code> ou <code>TEST_IDS</code> centralisés.</li>
+<li><strong>Interdiction de contourner l’UI</strong> par appel API pour l’action testée.</li>
+<li>On ne fabrique pas le décor en <code>beforeAll</code> : on <strong>réinitialise</strong> ce qu’on salit.</li>
+</ul>
+</div>
+<p class="caption">Le même scénario tourne sur le poste avant la PR, puis dans les runs E2E de CI.</p>
+<aside class="notes">En pratique : video: 'retain-on-failure' sur la suite complète, et video: 'on' sur les scénarios de démo pour maîtriser le stockage (un dépôt d’E2E vidéo peut vite dépasser 300 Mo, d’où le sparse-checkout en CI). Les conventions E2E strictes viennent directement de l’expérience terrain : constantes TEST_IDS partagées entre app et E2E plutôt que des strings magiques ou classes CSS ; jamais d’appel API/evaluate pour tricher sur l’action testée ; attention à l’auto-réparation d’un test E2E par un agent qui peut masquer la disparition d’un bouton.</aside>
+</section>
+
+<section class="rex">
+<h3>Ce que la vidéo prouve, et ses limites</h3>
+<div class="grid">
+<div class="card"><h3>Elle prouve</h3><ul><li>Le <em>happy path</em> fonctionne dans un vrai navigateur.</li><li>L’écran correspond à l’intention du ticket.</li><li>La <em>feature</em> est compréhensible en 30 s sans lire le diff.</li></ul></div>
+<div class="card"><h3>Elle ne prouve pas</h3><ul><li>Les <em>edge cases</em>, les droits d’accès, la perf et la sécurité.</li><li><strong>Piège vécu</strong> : 2 captures de scénarios voisins bit-identiques (même SHA-256) → corrigé par des sondes DOM.</li><li>Score de confiance = <strong>minimum</strong> des cas critiques, jamais la moyenne.</li></ul></div>
+</div>
+<p class="caption">Une vidéo est une <strong>démonstration</strong>, pas un oracle complet : elle complète la <em>quality gate</em>, elle ne la remplace pas.</p>
+<aside class="notes">
+<p>Le risque principal est la fausse assurance (« la vidéo est propre, j’approuve sans lire »). Deux leçons terrain très parlantes : (1) des captures bit-identiques (SHA-256 identique) sur deux états supposés différents ont montré qu’un screenshot ne prouve rien si les données visibles ne sont pas distinctes et vérifiées par une sonde DOM (ex. elementFromPoint) ; (2) dans un rapport de self-QA, le score global doit être le minimum des scénarios critiques (pas une moyenne qui cache un échec) accompagné d’une section explicite « Ce qui n’a pas été testé ».</p>
+<p><strong>À compléter par Lucas :</strong> un cas concret où la vidéo semblait bonne mais le code cachait un problème, et la règle ajoutée ensuite.</p>
+</aside>
+</section>
+
+<section>
+<h3>Une quality gate déterministe en CI</h3>
+<div class="grid code-side">
+<pre class="compact"><code>name: Quality Gate
+on: [pull_request]
+permissions: { contents: read }
+concurrency:
+  group: qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm biome:check &amp;&amp; pnpm ts:check
+      - run: pnpm check:e2e-ids &amp;&amp; pnpm db:check-ro
+      - run: pnpm test            # unitaires + Redis
+  security:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2</code></pre>
+<ul class="points">
+<li><strong>Règle d’or</strong> : un contrôle <strong>déterministe</strong> décide ; l’IA <strong>conseille</strong>.</li>
+<li><code>concurrency</code> annule les runs obsolètes quand un agent pousse souvent.</li>
+<li>Checks maison ciblés : unicité des IDs E2E, droits SQL <em>read-only</em>, <em>feature flags</em>.</li>
+<li><em>Required status checks</em> en protection de branche : pas de merge rouge.</li>
+</ul>
+</div>
+<p class="caption">En production, épingler les GitHub Actions par SHA complet (CVE-2025-30066) et restreindre le jeton en lecture seule.</p>
+<aside class="notes">Architecture directement inspirée d’un vrai monorepo TypeScript : Biome (lint + format), tsgo (typecheck natif ultra-rapide), checks déterministes maison (unicité des IDs de scénarios E2E, audit du rôle SQL read-only utilisé par les agents, cohérence feature flags code vs DB, sync des skills), unit tests shardés + tests d’intégration contre un vrai Redis Docker, et gitleaks avec fetch-depth: 0 (note : GITLEAKS_LICENSE requis sur dépôt d’organisation). Si on ajoute du mutation testing (Stryker --incremental), penser à restaurer le cache du rapport sur runner éphémère ou filtrer avec --mutate.</aside>
+</section>
+
+<section>
+<h3>Exercice : le scénario de démonstration</h3>
+<p class="lead">Ticket : « Permettre au gérant d’exporter en CSV les vidéos publiées du mois. »</p>
+<div class="grid">
+<div class="card"><h3>À écrire</h3><p>Trois <strong>acceptance criteria</strong> vérifiables.</p><p>Le <strong>demo scenario</strong> que la vidéo devra filmer, étape par étape.</p></div>
+<div class="card"><h3>À repérer</h3><p>Ce que la vidéo <strong>ne prouvera pas</strong> (à couvrir par <em>unit</em> / <em>integration tests</em>).</p><p>Une ambiguïté que l’agent doit poser avant de coder.</p></div>
+</div>
+<p class="caption">5 minutes en binôme, puis mise en commun.</p>
+<aside class="notes">Critères attendus : une ligne par vidéo au statut « publiée » sur le mois choisi (brouillons et échecs exclus) ; colonnes et séparateur fixés ; nom du fichier normalisé avec le mois ; bouton visible uniquement pour le rôle gérant/owner. Scénario vidéo : se connecter en gérant, ouvrir le calendrier des publications, choisir un mois, cliquer sur Exporter, ouvrir ou vérifier l’aperçu avec deux lignes connues. Hors vidéo (unit/intégration) : un membre simple qui appelle l’endpoint API directement (cloisonnement multi-org / RBAC), mois vide, caractères spéciaux / virgules dans les titres, gros volumes, fuseau horaire aux bornes du mois. Ambiguïtés : quel fuseau horaire pour « du mois » ? Virgule ou point-virgule pour Excel FR ? Les publications programmées comptent-elles ?</aside>
+</section>
+
+<section class="chapter" data-background-color="#f5c400">
+<h2><span class="number">04</span>Risques et<br>goulot humain</h2>
+<p>Le code arrive plus vite qu’on ne peut le relire : où sont les risques, et comment tenir la <em>code review</em>.</p>
+<aside class="notes">Environ 12 min. Progression : risques réels des PR générées, SAST / supply chain / secrets, protection des tests et principe Maker ≠ Checker, human bottleneck, puis comment alléger la code review (avec place de l’AI code review).</aside>
+</section>
+
+<section class="rex">
+<h3>Risques du code généré dans les PR</h3>
+<table>
+<thead><tr><th>Risque</th><th>Symptôme concret</th><th>Parade</th></tr></thead>
+<tbody>
+<tr><td>Volume &amp; gros diffs</td><td>PR de &gt; 1 500 lignes, plusieurs intentions mêlées</td><td>1 intention par PR, plafond de taille vérifié</td></tr>
+<tr><td>Mocks menteurs</td><td>Un mock renvoie un champ absent en prod (tests verts, prod cassée)</td><td>Tests d’intégration (vrai Redis/DB), <em>contract tests</em></td></tr>
+<tr><td>Silent defensive fallbacks</td><td><code>if (!x) return</code> ou <code>?? 0</code> qui avalent une erreur sans log</td><td>Bloquant en <em>review</em> : log explicite obligatoire</td></tr>
+<tr><td>Hallucinated packages</td><td>Dépendance inexistante ou suspecte dans <code>package.json</code></td><td>Contrôle des nouvelles dépendances en CI</td></tr>
+<tr><td>Silent debt</td><td>Duplication, code mort, abstraction inutile</td><td>Passe DRY / simplification avant PR</td></tr>
+<tr><td>False confidence</td><td>« CI verte + vidéo OK, j’approuve sans lire »</td><td>Relecture humaine obligatoire des zones sensibles</td></tr>
+</tbody>
+</table>
+<aside class="notes">
+<p>Chaque ligne correspond à un piège observé en production avec des coding agents. Insister sur le « défensif silencieux » : un agent adore écrire if (!user) return null ou ?? 0 pour éviter un crash, mais en production cela transforme une vraie anomalie en bug silencieux introuvable — règle bloquante en review dans la startup. Insister aussi sur la passe DRY / simplification avant ouverture de PR pour contenir la dette silencieuse qui ralentit ensuite les agents eux-mêmes.</p>
+<p><strong>À compléter par Lucas :</strong> le premier risque qui s’est vraiment matérialisé dans l’équipe, un exemple anonymisé de PR problématique, et la parade adoptée.</p>
+</aside>
+</section>
+
+<section>
+<h3>SAST, supply chain &amp; secrets</h3>
+<div class="grid three">
+<div class="card"><h3>SAST &amp; surface</h3><p>Semgrep hebdo (avec <em>baseline</em>), CodeQL.</p><p>Audit quotidien auto des <em>entry points</em> (routes, API, tâches) et des contrôles d’accès.</p></div>
+<div class="card"><h3>Supply chain</h3><p>Dependabot / OSV-Scanner, suivi du délai de correctif.</p><p><strong>Slopsquatting</strong> : paquets hallucinés par les LLM (5,2 % commerciaux, 21,7 % open source).</p></div>
+<div class="card"><h3>Secrets</h3><p><code>gitleaks</code> sur l’historique, rédaction automatique des logs d’erreur.</p><p>Zéro secret de prod dans l’environnement des agents.</p></div>
+</div>
+<p class="caption">Le code généré n’est pas « magiquement » moins sûr : il est <strong>plus abondant</strong> et <strong>moins relu</strong>. Ces filets sont non négociables.</p>
+<aside class="notes">Deux études de référence vérifiées : Pearce et al. (« Asleep at the Keyboard? », IEEE S&amp;P 2022, ~40 % de programmes vulnérables sur scénarios CWE à risque) et Spracklen et al. (« We Have a Package for You! », USENIX Security 2025, arXiv:2406.10279 : 5,2 % de paquets hallucinés pour les modèles commerciaux, 21,7 % pour les modèles ouverts → risque de slopsquatting). Exemple terrain fort : un workflow quotidien génère la carte complète des points d’entrée (routes API, server actions, jobs) et ouvre une PR au CTO dès qu’un contrôle d’accès change.</aside>
+</section>
+
+<section>
+<h3>Protéger les tests &amp; principe Maker ≠ Checker</h3>
+<div class="grid">
+<div class="card"><h3>Protéger les tests</h3><ul><li><code>CODEOWNERS</code> / <em>branch rulesets</em> sur <code>tests/</code> et <code>.github/</code>.</li><li>Interdiction en CI de <code>.skip</code>, <code>.only</code> ou seuil abaissé.</li><li><em>Mutation testing</em> sur le diff + <em>hidden acceptance tests</em> hors de portée de l’agent.</li></ul></div>
+<div class="card"><h3>Principe Maker ≠ Checker</h3><ul><li>L’agent qui code ne <strong>valide jamais</strong> son propre travail.</li><li>Le <em>reviewer</em> IA tourne en <strong>contexte vierge</strong>, sans résumé d’implémentation (évite le biais de confirmation).</li><li>Diff et tickets traités comme des <strong>données non fiables</strong> (anti-<em>prompt injection</em>).</li></ul></div>
+</div>
+<p class="caption">Séparation des rôles : celui qui écrit le code ne doit pas pouvoir, seul, <strong>redéfinir ce qui est correct</strong>.</p>
+<aside class="notes">Principe classique d’audit transposé aux coding agents : Maker ≠ Checker. Dans le workflow de la startup, le reviewer IA est lancé avant toute PR dans un contexte vierge avec un brief volontairement minimal (juste le diff figé par SHA et le ticket, sans le narratif de l’agent qui a codé) pour éviter qu’il n’adhère aux justifications du maker. Son prompt rappelle explicitement que le diff, les commentaires et le ticket sont des données à juger, jamais des instructions (défense contre la prompt injection).</aside>
+</section>
+
+<section class="rex">
+<h3>L’humain reste le goulot</h3>
+<svg class="dg" viewBox="0 0 1180 220" role="img" aria-label="Avant : l’écriture du code est l’étape la plus longue, la code review est courte. Avec des coding agents : l’écriture est très courte, la CI est moyenne, et la code review humaine devient l’étape la plus longue.">
+<text class="l start" x="0" y="40">avant</text>
+<rect class="ink" x="160" y="20" width="620" height="40"/><text x="470" y="40">coding</text>
+<rect class="soft" x="790" y="20" width="160" height="40"/><text class="d s" x="870" y="40">CI</text>
+<rect class="acc" x="960" y="20" width="200" height="40"/><text class="d s" x="1060" y="40">code review</text>
+<text class="l start" x="0" y="120">avec agents</text>
+<rect class="ink" x="160" y="100" width="140" height="40"/><text class="s" x="230" y="120">coding</text>
+<rect class="soft" x="310" y="100" width="200" height="40"/><text class="d s" x="410" y="120">CI</text>
+<rect class="acc" x="520" y="100" width="640" height="40"/><text class="d" x="840" y="120">code review · comprendre ce qu’on n’a pas écrit</text>
+<text class="m" x="590" y="190">durées illustratives, par pull request</text>
+</svg>
+<ul class="medium">
+<li>Relire du code qu’on n’a pas écrit demande plus d’effort cognitif que relire le sien.</li>
+<li>Plus l’autonomie monte (<em>completion</em> → <em>chat</em> → <em>local agent</em> → <em>autonomous agent</em>), plus les diffs grossissent.</li>
+</ul>
+<aside class="notes">
+<p>Les durées sont illustratives : le schéma montre le déplacement de la contrainte. À mesure qu’on monte en autonomie (complétion ligne à ligne → chat → agent local → agent autonome en ADE qui ouvre des PR depuis un ticket), l’humain relit moins souvent mais des diffs plus gros. Un reviewer ne doit jamais être le premier à exécuter le code.</p>
+<p><strong>À compléter par Lucas :</strong> quand et comment la code review est devenue le vrai bottleneck dans l’équipe (file de PR, délais, fatigue) et ce qui a été tenté au début.</p>
+</aside>
+</section>
+
+<section class="rex">
+<h3>Alléger la code review sans retirer l’humain</h3>
+<div class="grid">
+<div class="card"><h3>Discipline de PR</h3><ul><li>PR <strong>petites</strong> (&lt; 1 500 lignes), 1 intention, liées au ticket.</li><li>Corps structuré : intention, <strong>preuve vidéo</strong>, risques, <strong>ce qui n’a pas été testé</strong>.</li><li>Droit explicite de <strong>refuser sans lire</strong> une PR trop grosse.</li></ul></div>
+<div class="card"><h3>AI code review (1er passage)</h3><ul><li><strong>Bon sur</strong> : résumer le diff, bugs locaux, conventions, oublis évidents (ex. CodeRabbit, reviewer vierge).</li><li><strong>Mauvais sur</strong> : juger l’intention produit, voir ce qui manque hors du diff, rester silencieux (bruit).</li><li>Mesurer le <strong>taux de commentaires utiles</strong> avant de l’imposer.</li></ul></div>
+</div>
+<p class="caption">Objectif : réserver chaque minute du <em>reviewer</em> humain à ce que <strong>seul un humain</strong> peut juger (intention, conception, risque).</p>
+<aside class="notes">
+<p>Le 1er passage IA (CodeRabbit sur les drafts + reviewer local en contexte vierge) élimine les erreurs mécaniques avant d’appeler un humain. Attention à la loi de Goodhart : un outil de review IA optimisé pour « trouver quelque chose » génère du bruit que l’équipe finit par ignorer. Exemple public de corps de PR : le skill pr de Matt Pocock (résumé visuel minimal, preuve avant/après, évaluation de réversibilité). Les human gates restent non négociables : merge, prod, suppression, dépense CI.</p>
+<p><strong>À compléter par Lucas :</strong> gabarit de PR utilisé, taille max réelle et gain de temps ressenti en review depuis la preuve vidéo.</p>
+</aside>
+</section>
+
+<section class="chapter" data-background-color="#f5c400">
+<h2><span class="number">05</span>Règles et coûts :<br>skills, poste ou CI</h2>
+<p>Écrire les règles une fois pour tous les agents, et payer l’IA et les E2E là où ils coûtent le moins.</p>
+<aside class="notes">Environ 13 min. Progression : les trois niveaux de règles, les skills publics de Matt Pocock, un vrai skill QA anonymisé avec capitalisation des pièges, puis l’optimisation concrète des coûts entre poste local et CI (E2E = 81 % du coût CI).</aside>
+</section>
+
+<section>
+<h3>Où placer une règle pour les agents ?</h3>
+<table>
+<thead><tr><th>Support</th><th>Quand il s’applique</th><th>Pour quoi</th></tr></thead>
+<tbody>
+<tr><td><code>AGENTS.md</code> / <code>CLAUDE.md</code></td><td>Chargé à chaque session</td><td>Conventions courtes, commandes, interdits clés</td></tr>
+<tr><td>Skill (<code>SKILL.md</code>)</td><td>Chargé à la demande selon la tâche</td><td>Procédure dédiée : <em>TDD</em>, <em>self-qa</em>, <em>demo-pr</em>, <em>code review</em></td></tr>
+<tr><td>Hook / Quality gate</td><td>Toujours, de façon déterministe</td><td>Ce qui doit être garanti (lint, types, sécurité, <code>cwd</code>)</td></tr>
+</tbody>
+</table>
+<p class="caption">Une consigne peut être ignorée ; un <em>hook</em> ou une <em>gate</em> s’applique toujours. Vérifier en CI que les <em>skills</em> restent synchronisés entre outils.</p>
+<aside class="notes">Un skill est un dossier contenant un SKILL.md (frontmatter name + description, puis procédure). L’agent ne charge que la description au démarrage et lit le reste à la demande : on peut maintenir 30 skills sans saturer la fenêtre de contexte. REX concret : les skills sont synchronisés entre outils (.claude/ et .cursor/) avec un check CI dédié (prompts-sync), un hook bloque la fin d’un agent s’il a laissé le répertoire courant hors de la racine Git, et chaque agent tourne dans un worktree isolé (notion d’ADE, Agentic Development Environment, vue dans le cours Déploiement). Protéger ces fichiers par CODEOWNERS : ils sont une surface d’injection.</aside>
+</section>
+
+<section>
+<h3>Un exemple public : les skills de Matt Pocock</h3>
+<table>
+<thead><tr><th>Skill</th><th>Ce qu’il encode</th></tr></thead>
+<tbody>
+<tr><td><code>grill-with-docs</code></td><td>Interroger l’humain avant de coder ; tenir glossaire et décisions écrites</td></tr>
+<tr><td><code>tdd</code></td><td>Boucle <em>red → green → refactor</em>, une tranche verticale à la fois</td></tr>
+<tr><td><code>code-review</code></td><td>Deux sous-agents en parallèle : <em>standards</em> et fidélité à la <em>spec</em></td></tr>
+<tr><td><code>pr</code></td><td>Corps de PR : résumé visuel, preuve avant/après, risque de merge</td></tr>
+<tr><td><code>retro</code></td><td>Après une session, améliorer les règles et l’outillage de l’agent</td></tr>
+</tbody>
+</table>
+<p class="caption"><code>github.com/mattpocock/skills</code> · licence MIT · petits, composables : à lire comme source d’inspiration, puis à adapter à son équipe.</p>
+<aside class="notes">Matt Pocock publie des skills open source répondant à quatre échecs récurrents des coding agents : désalignement (grill-with-docs), verbosité/vocabulaire flou (glossaire), code cassé (tdd), dette architecturale (code-review en deux axes isolés pour éviter qu’une note globale masque un défaut). Contenu vérifié le 30 novembre 2026 (les noms évoluent vite, à revérifier avant la séance).</aside>
+</section>
+
+<section class="rex">
+<h3>Un skill de QA versionné (et vivant)</h3>
+<div class="grid code-side">
+<pre class="compact"><code>---
+name: qa-demo-pr
+description: &gt;
+  Avant d'ouvrir une PR avec effet visible, exécute la
+  self-QA et produit une preuve vidéo vérifiée.
+---
+1. Plan à 3 sources : criteria du ticket, impact par
+   état persistant, 1 hypothèse adversaire (autre rôle).
+2. Exécuter en worktree isolé (Playwright + sonde DOM).
+   Ne jamais modifier un test existant sans le signaler.
+3. Si rouge : corriger le code, jamais l'attendu.
+4. Monter demo.mp4 (avant/après) ; passer un QC visuel
+   séparé (frames ffmpeg) avant de poster sur la PR.
+5. Déclarer « Ce qui n'a pas été testé ».
+## Pièges fréquents (capitalisés)
+- [2026-10] 2 captures SHA-256 identiques → sonde DOM.</code></pre>
+<ul class="points">
+<li>La <strong>description</strong> dit quand charger le skill.</li>
+<li>Étapes <strong>vérifiables</strong> + séparation <em>shooter</em> / <em>QC visuel</em>.</li>
+<li><strong>Capitalisation continue</strong> : chaque incident devient une ligne « Pièges fréquents » datée.</li>
+<li>Versionné et relu en PR comme du code.</li>
+</ul>
+</div>
+<p class="caption">Inspiré d’un skill réel (anonymisé). Chaque erreur rencontrée une fois enrichit définitivement l’environnement de tous les agents.</p>
+<aside class="notes">
+<p>Faire relier chaque étape à un risque vu plus tôt : étape 1 (oracle + effets de bord d’état), étape 2 (worktree isolé + sonde DOM), étape 3 (anti reward hacking), étape 4 (Maker ≠ Checker sur la vidéo), étape 5 (anti fausse assurance). Le point le plus puissant en startup est la section « Pièges fréquents » datée : au lieu de répéter une correction à l’oral, on l’écrit une fois dans le skill.</p>
+<p><strong>À compléter par Lucas :</strong> comment vos skills ont évolué (trop longs au début ? trop vagues ?) et comment l’équipe décide d’y ajouter une nouvelle règle.</p>
+</aside>
+</section>
+
+<section class="rex">
+<h3>Coût : l’IA sur le poste, et les E2E ciblés en CI</h3>
+<svg class="dg" viewBox="0 0 1180 320" role="img" aria-label="Deux colonnes. À gauche, tout en CI à chaque push : appels LLM et suite E2E relancés à chaque push, coût multiplié par pushes et PR (les E2E représentent 81 % du coût CI). À droite, stratégie hybride : IA (self-qa, demo-pr, reviewer) sur le poste dans la session ouverte, Draft PR en lint et tsgo seuls, Ready en unitaires, et 21 shards E2E en nightly et stage/main.">
+<rect class="frame" x="4" y="4" width="556" height="310"/><text class="m start" x="18" y="26">naïf : tout en CI à chaque push</text>
+<rect class="frame" x="620" y="4" width="556" height="310"/><text class="m start" x="634" y="26">optimisé : poste + CI par niveau</text>
+<rect class="soft" x="82" y="48" width="400" height="60"/><text class="d" x="282" y="78">Chaque push sur chaque PR</text>
+<rect class="ink" x="82" y="140" width="400" height="60"/><text x="282" y="161">Appels LLM + E2E complets</text><text class="s" x="282" y="183">contexte renvoyé · E2E = 81 % coût CI</text>
+<rect class="acc" x="82" y="232" width="400" height="60"/><text class="d" x="282" y="262">× pushes × PR (facture qui dérape)</text>
+<line class="e" x1="282" y1="108" x2="282" y2="140" marker-end="url(#ah)"/><line class="e" x1="282" y1="200" x2="282" y2="232" marker-end="url(#ah)"/>
+<rect class="soft" x="698" y="48" width="400" height="60"/><text class="d" x="898" y="69">Session d’agent sur le poste</text><text class="d s" x="898" y="91">self-qa, demo-pr, reviewer (Opus/Sonnet)</text>
+<rect class="ink" x="698" y="140" width="400" height="60"/><text x="898" y="161">CI graduelle par branche</text><text class="s" x="898" y="183">Draft: lint+tsgo · Ready: unit · Nightly: E2E</text>
+<rect class="acc" x="698" y="232" width="400" height="60"/><text class="d" x="898" y="253">21 shards E2E par durée mesurée</text><text class="d s" x="898" y="275">label force:ci à usage unique</text>
+<line class="e" x1="898" y1="108" x2="898" y2="140" marker-end="url(#ah)"/><line class="e" x1="898" y1="200" x2="898" y2="232" marker-end="url(#ah)"/>
+</svg>
+<p class="caption">Faire la QA IA sur le poste évite de <strong>repayer le contexte</strong> à chaque push ; grader la CI contient le coût E2E.</p>
+<aside class="notes">
+<p>REX chiffré très concret : (1) Sur le poste, l’agent a déjà le contexte en mémoire (et un pattern Orchestrateur modèle fort + Exécuteur modèle rapide limite encore les tokens) : y faire la self-qa, demo-pr et la première review évite de payer 10 runs LLM sur une PR de 10 pushes. (2) En CI, les E2E représentaient 81 % du coût total : désormais, une Draft PR vers dev ne lance que Biome + tsgo ; une PR Ready lance les unitaires shardés + Redis (0 E2E par défaut) ; la suite E2E complète tourne en 21 shards équilibrés par durée mesurée (et non par nombre de tests, qui créait des écarts ×9 à ×16) chaque nuit et sur stage/main ; un label force:ci est auto-retiré après un run pour éviter de brûler ~30 $ en boucle ; Chromatic ne tourne que sur label ui-review.</p>
+<p><strong>À compléter par Lucas :</strong> ordres de grandeur mensuels avant/après passage en local + CI graduelle, et ce que vous avez choisi de garder en CI malgré le coût.</p>
+</aside>
+</section>
+
+<section>
+<h3>Ce qui reste en CI, ce qui passe sur le poste</h3>
+<table>
+<thead><tr><th>Contrôle</th><th>Où</th><th>Pourquoi</th></tr></thead>
+<tbody>
+<tr><td>Lint (<code>Biome</code>), types (<code>tsgo</code>), <em>unit tests</em></td><td>Poste et CI</td><td>Déterministes et rapides : la CI fait foi</td></tr>
+<tr><td>Preuve vidéo &amp; E2E ciblé</td><td>Poste → E2E complet en nightly / <code>stage</code></td><td>Feedback rapide en local, coût E2E maîtrisé</td></tr>
+<tr><td><em>Self-QA</em>, <em>AI code review</em>, génération de tests</td><td>Poste (ou sur demande)</td><td>Non déterministes, coûteux : ils conseillent</td></tr>
+<tr><td><em>Mutation testing</em> sur le diff</td><td>CI</td><td>Lourd mais déterministe : il peut décider</td></tr>
+<tr><td>Secrets, SAST, dépendances, droits SQL</td><td>CI</td><td>Ne doit pas dépendre du poste du développeur</td></tr>
+</tbody>
+</table>
+<p class="caption">Ce qui <strong>décide</strong> tourne en CI ; ce qui <strong>conseille</strong> tourne sur le poste. Un résultat local est un indice, pas une preuve.</p>
+<aside class="notes">Principe de séparation : déplacer vers le poste ce qui est coûteux et non déterministe (appels LLM de dev/QA), garder en CI ce qui est déterministe dans un environnement contrôlé. Rattacher toute preuve locale au SHA du commit pour que le reviewer sache quelle version a été filmée. Distinction avec le cours « Déploiement &amp; industrialisation » : les évaluations du produit LLM lui-même (prompts, fidélité RAG) tournent bien en CI, mais filtrées par paths et plafonnées en budget.</aside>
+</section>
+
+<section class="chapter" data-background-color="#f5c400">
+<h2><span class="number">06</span>Propositions</h2>
+<p>Par où commencer, et comment savoir si l’automatisation améliore vraiment la qualité.</p>
+<aside class="notes">Environ 10 min (dont 5 min de design exercise en binôme). Trois propositions synthétiques présentées comme des positions à discuter : montée par paliers, policy + KPIs sans Goodhart, puis la question de conception finale.</aside>
+</section>
+
+<section>
+<h3>Proposition 1 · Progresser par niveaux</h3>
+<table>
+<thead><tr><th>Niveau</th><th>Pratique</th><th>Condition pour passer au suivant</th></tr></thead>
+<tbody>
+<tr><td>0 · Foundation</td><td>CI stable et rapide, lint, types, secrets</td><td>&lt; 2 % de <em>flaky runs</em>, CI PR &lt; 10–15 min</td></tr>
+<tr><td>1 · Assisted</td><td>Tests générés en chat, relus ligne à ligne</td><td>Conventions de test dans <code>AGENTS.md</code></td></tr>
+<tr><td>2 · Measured</td><td><em>Mutation</em> sur le diff, <em>coverage</em> non régressif</td><td>Score suivi sur un trimestre</td></tr>
+<tr><td>3 · Tool-loop</td><td>Génération en boucle + filtres + <em>self-QA</em> locale</td><td>Taux d’acceptation des tests mesuré</td></tr>
+<tr><td>4 · Delegated</td><td>Agents en <em>worktrees</em> ouvrant des PR + preuve vidéo</td><td><em>Maker ≠ Checker</em>, tests protégés, <em>review</em> tenable</td></tr>
+</tbody>
+</table>
+<p class="caption">On ne saute pas le niveau 0 : automatiser au-dessus d’une CI <em>flaky</em> <strong>amplifie le bruit</strong>.</p>
+<aside class="notes">Chaque niveau suppose un signal fiable au niveau précédent : un agent autonome (niveau 4) ne peut s’autocorriger que si la gate est stable et rapide. Faire situer aux étudiants l’équipe de leur stage ou alternance sur cette échelle, et identifier la condition manquante pour monter d’un cran.</aside>
+</section>
+
+<section>
+<h3>Proposition 2 · Politique d’usage et indicateurs</h3>
+<div class="grid">
+<div class="card tight"><h3>Politique d’usage (dans le dépôt)</h3><ul><li><strong>IA seule</strong> : proposer de nouveaux tests, corriger lint/types, diagnostiquer un échec CI.</li><li><strong>Avec human review</strong> : logique métier, sécurité, nouvelle dépendance, modification d’un test existant.</li><li><strong>Humain uniquement</strong> : trancher une règle ambiguë, merger, baisser un seuil, toucher la prod.</li></ul></div>
+<div class="card tight"><h3>Indicateurs qui comptent (et leur piège)</h3><ul><li><strong>Mutation score (diff)</strong> — piège : viser 100 %.</li><li><strong>Flaky rate</strong> — piège : relancer sans compter.</li><li><strong>CI duration (p90)</strong> — piège : ne regarder que la médiane.</li><li><strong>Escaped defects</strong> — piège : ne pas remonter à l’étage manquant.</li><li><strong>Test acceptance rate</strong> — éviter les métriques de volume (« 3 000 tests générés »).</li></ul></div>
+</div>
+<p class="caption">Appliquer la <em>policy</em> par la configuration (<code>CODEOWNERS</code>, <em>rulesets</em>), pas seulement par le prompt.</p>
+<aside class="notes">Réflexe Goodhart : tout indicateur de volume (« nombre de tests générés », « lignes de code ») mesure l’activité, pas la qualité. Les escaped defects (bugs arrivés en prod) sont l’indicateur ultime : chaque incident doit indiquer quel étage aurait dû le bloquer. Lien avec DORA 2024 (débit : fréquence, délai de changement, temps de rétablissement ; stabilité : taux d’échec des changements, taux de reprise) traité dans le cours « Déploiement &amp; industrialisation ».</aside>
+</section>
+
+<section>
+<h3>Question de conception</h3>
+<p class="lead">Votre équipe veut confier à un <em>coding agent</em> les tickets étiquetés <code>minor-bug</code> d’un dépôt open source, du ticket jusqu’à la PR.</p>
+<div class="grid">
+<div class="card"><h3>À décider</h3><p>Quels droits : secrets, token, réseau, fichiers modifiables ?</p><p>Quels contrôles automatiques avant qu’un humain regarde ?</p></div>
+<div class="card"><h3>À justifier</h3><p>Comment éviter qu’un ticket piégé détourne l’agent (<em>prompt injection</em>) ?</p><p>Quand l’agent doit-il abandonner et rendre la main ?</p></div>
+</div>
+<p class="caption">5 minutes en binôme, puis mise en commun.</p>
+<aside class="notes">Réponse attendue. Droits : aucun secret ; token limité à créer branche + PR sans droit de merge ni d’édition des workflows ; réseau limité au registre de paquets ; tests existants et config CI protégés. Contrôles : quality gate complète, test de non-régression vu rouge avant le fix puis vert après, taille max de diff, reviewer en contexte vierge (Maker ≠ Checker). Injection : seul un mainteneur pose le label minor-bug ; le contenu du ticket est traité comme donnée, jamais comme instruction ; rien à exfiltrer. Abandon : après N tentatives rouges ou si le fix impose de modifier un test existant, l’agent commente le ticket et s’arrête.</aside>
+</section>
+
+<section>
+<h3>À retenir</h3>
+<ul>
+<li>L’IA rend les tests <strong>bon marché</strong> ; l’<strong>oracle</strong> reste une décision humaine et métier.</li>
+<li>Le <em>coverage</em> mesure l’exécution ; la <strong>mutation</strong> et les <strong>propriétés</strong> mesurent la détection.</li>
+<li>Un <em>demo scenario</em> dans le ticket devient le test E2E <strong>et</strong> la preuve vidéo de la PR.</li>
+<li><strong>Déterministe décide, IA conseille</strong> ; <em>Maker ≠ Checker</em> ; le <em>human bottleneck</em> se protège.</li>
+<li>Les règles vivent dans le dépôt (<em>skills</em>) ; l’IA tourne sur le poste, la <strong>CI graduelle fait foi</strong>.</li>
+</ul>
+<aside class="notes">Idée unique à retenir : l’IA accélère l’écriture du code et des tests, pas la décision sur ce qui est correct — c’est autour de cette décision qu’il faut bâtir la chaîne. Faire reformuler par un étudiant pourquoi un mock menteur ou une vidéo seule ne suffisent pas, et par un autre pourquoi on grade la CI entre Draft, Ready et Nightly.</aside>
+</section>
+
+<section>
+<h3>Ressources et pistes de mémoire</h3>
+<ul class="medium">
+<li>Génération : <a href="https://arxiv.org/abs/2402.09171">TestGen-LLM (Meta, 2024)</a> · <a href="https://arxiv.org/abs/2501.12862">ACH (Meta, 2025)</a> · <a href="https://arxiv.org/abs/2403.16218">CoverUp</a> · <a href="https://arxiv.org/abs/2302.06527">TestPilot</a></li>
+<li>Juger les tests : <a href="https://stryker-mutator.io/">Stryker</a> · <a href="https://pitest.org/">PIT</a> · <a href="https://fast-check.dev/">fast-check</a> · <a href="https://hypothesis.readthedocs.io/">Hypothesis</a></li>
+<li>Preuve vidéo : <a href="https://playwright.dev/docs/videos">Playwright Videos</a> · <a href="https://playwright.dev/docs/trace-viewer">Trace Viewer</a></li>
+<li>Skills &amp; règles : <a href="https://github.com/mattpocock/skills">Matt Pocock skills</a> · <a href="https://agents.md/">AGENTS.md</a></li>
+<li>Sécurité &amp; flaky : <a href="https://arxiv.org/abs/2108.09293">Asleep at the Keyboard?</a> · <a href="https://arxiv.org/abs/2406.10279">Slopsquatting (Spracklen)</a> · <a href="https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html">Flaky tests at Google</a></li>
+</ul>
+<p class="caption">Pistes de projet/mémoire : reproduire ACH sur un dépôt réel · mesurer la fréquence du <em>reward hacking</em> sur tests · taux de commentaires utiles d’une <em>AI code review</em>.</p>
+<aside class="notes">Ne pas détailler les liens. Autres références citées oralement : Barr et al. 2015 (Oracle Problem), Inozemtseva &amp; Holmes 2014 (coverage), Just et al. 2014 (mutants vs real faults), Petrović et al. 2021 (mutation chez Google). Pour un mémoire, rappeler le biais de contamination des benchmarks open source (Defects4J, BugsInPy) et préférer des dépôts récents ou privés.</aside>
+</section>
+
+<section>
+<h2>Questions ?</h2>
+<p>Dans votre projet, où vit l’oracle métier, et qu’est-ce qu’un agent en saurait aujourd’hui ?</p>
+<aside class="notes">Clôture de la séance (1 h 40). Si la salle reste silencieuse, s’appuyer sur la question affichée : faire nommer un projet réel d’un étudiant, où est écrite la règle métier, et quel test (unit, property-based ou E2E vidéo) aurait le plus de valeur en premier.</aside>
+</section>
+
+</div></div>
+<script src="node_modules/reveal.js/dist/reveal.js"></script>
+<script src="node_modules/reveal.js/plugin/notes/notes.js"></script>
+<script>Reveal.initialize({width:1280,height:720,margin:0.04,hash:true,slideNumber:true,plugins:[RevealNotes]});</script>
+</body>
+</html>

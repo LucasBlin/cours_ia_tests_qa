@@ -2,7 +2,7 @@
 
 Présentation Reveal.js locale pour des étudiants de master. Le cours est calibré pour **1 h 40 (100 min)**, entièrement théorique, avec deux exercices courts en binôme. Il s’appuie sur des cas d’usage et retours d’expérience **anonymisés** d’une startup SaaS B2B de création vidéo qui livre au quotidien avec des *coding agents*.
 
-Il fait suite aux cours « Architectures & patterns des systèmes agentiques » (`../iut_mas`) et « MCP & A2A » (`../cours_mcp_a2a`). La mise en production d’un système IA est traitée dans le cours « Déploiement & industrialisation » (`../cours_deploiement_cicd`).
+Il fait suite aux cours « Architectures & patterns des systèmes agentiques » (`../cours_systemes_agentiques`) et « MCP & A2A » (`../cours_mcp_a2a`). La mise en production d’un système IA est traitée dans le cours « Déploiement & industrialisation » (`../cours_deploiement_cicd`).
 
 Les diapositives de retour d’expérience portent un bandeau « Retour d’expérience » (classe `section.rex` dans `custom.css`). Les autres posent le cadre général. La terminologie technique conserve les termes anglais standards (*oracle*, *flaky tests*, *mutation testing*, *property-based testing*, *code review*, *quality gate*, *worktree*, *skills*).
 
